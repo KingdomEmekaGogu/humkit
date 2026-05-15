@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useInstrument } from '../hooks/useInstrument';
 import { INSTRUMENTS } from '../instruments';
 
 const cap = {
@@ -11,22 +10,19 @@ const cap = {
   color: '#4A5A65',
 };
 
-export default function ResultScreen({ pipeline, onReset }) {
-  const { sequence, audioContext } = pipeline;
-  const [selectedId, setSelectedId] = useState(INSTRUMENTS[0].id);
+export default function ResultScreen({ pipeline, instrument, selectedInstrumentId, setSelectedInstrumentId, onReset }) {
+  const { sequence } = pipeline;
+  const { isReady, isPlaying, playSequence, stopPlayback, exportAudio } = instrument;
   const [showLoader, setShowLoader] = useState(true);
   const [vis, setVis] = useState(false);
   const timerRef = useRef(null);
-
-  const { isReady, isPlaying, playSequence, stopPlayback, exportAudio } =
-    useInstrument(audioContext, selectedId);
 
   useEffect(() => { const t = setTimeout(() => setVis(true), 50); return () => clearTimeout(t); }, []);
 
   const triggerLoader = useCallback(() => {
     setShowLoader(true);
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setShowLoader(false), 2600);
+    timerRef.current = setTimeout(() => setShowLoader(false), 2000);
   }, []);
 
   useEffect(() => {
@@ -34,12 +30,20 @@ export default function ResultScreen({ pipeline, onReset }) {
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
   }, []);
 
+  // Hide loader early if instrument is already ready
+  useEffect(() => {
+    if (isReady && showLoader) {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setShowLoader(false), 400);
+    }
+  }, [isReady]);
+
   const handleSelect = useCallback((id) => {
-    if (id === selectedId) return;
+    if (id === selectedInstrumentId) return;
     stopPlayback();
-    setSelectedId(id);
+    setSelectedInstrumentId(id);
     triggerLoader();
-  }, [selectedId, stopPlayback, triggerLoader]);
+  }, [selectedInstrumentId, stopPlayback, setSelectedInstrumentId, triggerLoader]);
 
   const handleExport = useCallback(() => {
     exportAudio(sequence);
@@ -115,15 +119,15 @@ export default function ResultScreen({ pipeline, onReset }) {
                 display: 'flex', flexDirection: 'column', alignItems: 'center',
                 gap: '0.4rem',
                 padding: 'clamp(0.6rem, 2vw, 0.85rem) 0.4rem clamp(0.5rem, 1.5vw, 0.65rem)',
-                background: selectedId === id ? 'rgba(95,120,150,0.1)' : 'transparent',
-                border: `1px solid ${selectedId === id ? 'rgba(95,120,150,0.65)' : 'rgba(95,120,150,0.1)'}`,
-                color: selectedId === id ? '#7A9AB5' : '#2E3E4A',
+                background: selectedInstrumentId === id ? 'rgba(95,120,150,0.1)' : 'transparent',
+                border: `1px solid ${selectedInstrumentId === id ? 'rgba(95,120,150,0.65)' : 'rgba(95,120,150,0.1)'}`,
+                color: selectedInstrumentId === id ? '#7A9AB5' : '#2E3E4A',
                 cursor: 'pointer',
                 transition: 'all 0.22s ease',
                 WebkitTapHighlightColor: 'transparent',
               }}
-              onMouseEnter={e => { if (id !== selectedId) { e.currentTarget.style.borderColor = 'rgba(95,120,150,0.3)'; e.currentTarget.style.color = '#4A5A65'; }}}
-              onMouseLeave={e => { if (id !== selectedId) { e.currentTarget.style.borderColor = 'rgba(95,120,150,0.1)'; e.currentTarget.style.color = '#2E3E4A'; }}}
+              onMouseEnter={e => { if (id !== selectedInstrumentId) { e.currentTarget.style.borderColor = 'rgba(95,120,150,0.3)'; e.currentTarget.style.color = '#4A5A65'; }}}
+              onMouseLeave={e => { if (id !== selectedInstrumentId) { e.currentTarget.style.borderColor = 'rgba(95,120,150,0.1)'; e.currentTarget.style.color = '#2E3E4A'; }}}
             >
               <Icon />
               <span style={{

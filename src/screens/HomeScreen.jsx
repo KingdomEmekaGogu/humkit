@@ -154,6 +154,7 @@ export default function HomeScreen({ onStart }) {
       >
         Start Humming
       </button>
+
     </div>
   );
 }
