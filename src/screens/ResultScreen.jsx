@@ -91,6 +91,11 @@ export default function ResultScreen({ pipeline, instrument, selectedInstrumentI
         </h1>
 
         <p style={cap}>{sequence.length} notes recorded</p>
+        {pipeline.detectedKey && (
+  <p style={{ ...cap, marginTop: '0.3rem', color: '#5F7896' }}>
+    key of {pipeline.detectedKey}
+  </p>
+)}
 
         {/* Selected instrument display */}
         {selectedInstrument && (

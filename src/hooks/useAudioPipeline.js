@@ -1,5 +1,6 @@
 import { useRef, useState, useCallback } from 'react';
 import { YIN } from 'pitchfinder';
+import { processSequence, getKeyName } from '../utils/musicUtils';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -11,8 +12,8 @@ const freqToNote = (freq) => {
 };
 
 const VOLUME_THRESHOLD = 0.035;
-const SMOOTH_WINDOW    = 3;    // median over last 5 frames
-const DEBOUNCE_MS      = 40;   // note must hold for 80ms before recording
+const SMOOTH_WINDOW    = 3;
+const DEBOUNCE_MS      = 40;
 
 const median = (arr) => {
   const s = [...arr].sort((a, b) => a - b);
@@ -24,6 +25,7 @@ export function useAudioPipeline() {
   const [countdown, setCountdown] = useState(10);
   const [volume, setVolume]       = useState(0);
   const [sequence, setSequence]   = useState([]);
+  const [detectedKey, setDetectedKey] = useState(null);
   const [error, setError]         = useState(null);
   const [audioContext, setAudioContext] = useState(null);
   const [duration, setDuration]   = useState(10);
@@ -35,17 +37,22 @@ export function useAudioPipeline() {
   const startTimeRef     = useRef(null);
   const timerRef         = useRef(null);
 
-  // Smoothing
   const midiWindowRef    = useRef([]);
-  // Debounce
-  const pendingNoteRef   = useRef(null); // { midi, since }
+  const pendingNoteRef   = useRef(null);
   const lastRecordedRef  = useRef(null);
 
   const stop = useCallback(() => {
     clearInterval(timerRef.current);
     processorRef.current?.disconnect();
     streamRef.current?.getTracks().forEach(t => t.stop());
-    setSequence(sequenceRef.current);
+
+    // Run note recognition on the raw sequence before saving
+    const raw = sequenceRef.current;
+    const processed = processSequence(raw);
+    const key = getKeyName(raw);
+
+    setSequence(processed);
+    setDetectedKey(key);
     setPhase('done');
     setVolume(0);
   }, []);
@@ -58,6 +65,7 @@ export function useAudioPipeline() {
       lastRecordedRef.current  = null;
 
       setSequence([]);
+      setDetectedKey(null);
       setDuration(recordDuration);
       setCountdown(recordDuration);
       setPhase('recording');
@@ -70,7 +78,6 @@ export function useAudioPipeline() {
       setAudioContext(ac);
 
       const source    = ac.createMediaStreamSource(stream);
-      // Larger buffer = better low-freq resolution
       const processor = ac.createScriptProcessor(2048, 1, 1);
       processorRef.current = processor;
 
@@ -80,7 +87,6 @@ export function useAudioPipeline() {
       processor.onaudioprocess = (e) => {
         const buffer = e.inputBuffer.getChannelData(0);
 
-        // RMS volume
         let sum = 0;
         for (let i = 0; i < buffer.length; i++) sum += buffer[i] * buffer[i];
         const rms = Math.sqrt(sum / buffer.length);
@@ -97,24 +103,20 @@ export function useAudioPipeline() {
         if (freq && freq > 60 && freq < 1400) {
           const { midi, noteName } = freqToNote(freq);
 
-          // Add to smoothing window
           midiWindowRef.current.push(midi);
           if (midiWindowRef.current.length > SMOOTH_WINDOW) {
             midiWindowRef.current.shift();
           }
 
-          // Only act when window is full
           if (midiWindowRef.current.length < SMOOTH_WINDOW) return;
 
           const smoothedMidi = median(midiWindowRef.current);
           const now = performance.now();
 
-          // Debounce: start pending if new note
           if (!pendingNoteRef.current || pendingNoteRef.current.midi !== smoothedMidi) {
             pendingNoteRef.current = { midi: smoothedMidi, noteName, since: now };
           }
 
-          // Confirm note only after it's held for DEBOUNCE_MS
           if (
             pendingNoteRef.current &&
             pendingNoteRef.current.midi === smoothedMidi &&
@@ -153,10 +155,11 @@ export function useAudioPipeline() {
     audioContextRef.current?.close();
     sequenceRef.current = [];
     setSequence([]);
+    setDetectedKey(null);
     setPhase('idle');
     setCountdown(10);
     setAudioContext(null);
   }, []);
 
-  return { phase, countdown, duration, volume, sequence, error, audioContext, start, stop, reset };
+  return { phase, countdown, duration, volume, sequence, detectedKey, error, audioContext, start, stop, reset };
 }
